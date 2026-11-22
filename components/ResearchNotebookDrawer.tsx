@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
-import { X, Trash2, BookOpen, Dna, LogOut, ArrowUpRight, Share2, Check } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, Trash2, BookOpen, Dna, LogOut, ArrowUpRight, Share2, Check, GitCompareArrows } from 'lucide-react';
 import { useFirebase } from './FirebaseProvider';
 import { GENETIC_GLOSSARY } from './GeneticTermOverlay';
 import { SUPERHUMAN_GENES } from './Diagrams';
 import { buildShareUrl, copyTextToClipboard } from '../utils/shareState';
+import { GenomeCompareModal, HUMAN_BASELINE_PROFILE } from './GenomeCompareModal';
 
 interface ResearchNotebookDrawerProps {
   open: boolean;
@@ -33,6 +34,48 @@ export const ResearchNotebookDrawer: React.FC<ResearchNotebookDrawerProps> = ({
   } = useFirebase();
   const [activeTab, setActiveTab] = useState<'genomes' | 'terms'>('genomes');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareOpen, setCompareOpen] = useState<boolean>(false);
+  const [comparePair, setComparePair] = useState<[string, string]>([
+    HUMAN_BASELINE_PROFILE.id,
+    HUMAN_BASELINE_PROFILE.id,
+  ]);
+
+  // Keep selected compare IDs pruned if a saved genome is deleted
+  useEffect(() => {
+    setCompareIds((prev) =>
+      prev.filter((id) => savedGenomes.some((g) => g.id === id))
+    );
+  }, [savedGenomes]);
+
+  const handleToggleCompare = (genomeId: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(genomeId)) {
+        return prev.filter((id) => id !== genomeId);
+      }
+      if (prev.length >= 2) {
+        return [prev[1], genomeId];
+      }
+      return [...prev, genomeId];
+    });
+  };
+
+  const handleOpenCompare = () => {
+    if (compareIds.length === 2) {
+      setComparePair([compareIds[0], compareIds[1]]);
+      setCompareOpen(true);
+    } else if (compareIds.length === 1) {
+      setComparePair([compareIds[0], HUMAN_BASELINE_PROFILE.id]);
+      setCompareOpen(true);
+    } else if (savedGenomes.length >= 2) {
+      setComparePair([savedGenomes[0].id, savedGenomes[1].id]);
+      setCompareIds([savedGenomes[0].id, savedGenomes[1].id]);
+      setCompareOpen(true);
+    } else if (savedGenomes.length === 1) {
+      setComparePair([savedGenomes[0].id, HUMAN_BASELINE_PROFILE.id]);
+      setCompareOpen(true);
+    }
+  };
 
   const handleCopySavedLink = async (id: string, geneIds: string[]) => {
     const url = buildShareUrl({
@@ -126,75 +169,147 @@ export const ResearchNotebookDrawer: React.FC<ResearchNotebookDrawerProps> = ({
                 </p>
               </div>
             ) : (
-              savedGenomes.map((item) => {
-                const geneLabels = item.geneIds
-                  .map((gid) => SUPERHUMAN_GENES.find((g) => g.id === gid)?.geneName || gid)
-                  .join(' · ');
-
-                return (
-                  <div
-                    key={item.id}
-                    className="bg-white border border-stone-200 rounded-xl p-4 space-y-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="font-serif text-base font-semibold text-stone-900 truncate">
-                          {item.label}
-                        </h3>
-                        <p className="text-[11px] font-mono text-stone-500 mt-0.5">
-                          {geneLabels}
-                        </p>
-                      </div>
-                      <span className="text-xs font-mono font-semibold tabular-nums text-stone-700 shrink-0">
-                        {item.synergyIndex}% synergy
-                      </span>
+              <>
+                {/* Compare Genomes Action Bar */}
+                <div className="bg-white border border-stone-200 rounded-xl p-3.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-stone-900">
+                      Compare Genomes
                     </div>
-
-                    {item.notes && (
-                      <p className="text-xs text-stone-600 leading-relaxed border-t border-stone-100 pt-2">
-                        {item.notes}
-                      </p>
-                    )}
-
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-100">
-                      <div className="flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onLoadGenome(item.geneIds);
-                            onClose();
-                          }}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-stone-900 hover:text-amber-800 transition-colors"
-                        >
-                          <span>Load in Lab</span>
-                          <ArrowUpRight size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleCopySavedLink(item.id, item.geneIds)}
-                          className="inline-flex items-center gap-1 text-xs text-stone-600 hover:text-stone-900 transition-colors"
-                        >
-                          {copiedId === item.id ? (
-                            <Check size={13} className="text-teal-700" />
-                          ) : (
-                            <Share2 size={13} />
-                          )}
-                          <span>{copiedId === item.id ? 'Copied' : 'Copy Link'}</span>
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => removeGenome(item.id)}
-                        aria-label={`Delete ${item.label}`}
-                        className="inline-flex items-center gap-1 text-xs text-stone-400 hover:text-red-600 transition-colors"
-                      >
-                        <Trash2 size={13} />
-                        <span>Delete</span>
-                      </button>
-                    </div>
+                    <p className="text-[11px] text-stone-500 mt-0.5">
+                      {compareIds.length === 2
+                        ? '2 configurations selected for side-by-side analysis.'
+                        : compareIds.length === 1
+                          ? 'Select a 2nd genome, or compare against Human Baseline.'
+                          : savedGenomes.length >= 2
+                            ? 'Pick any 2 saved genomes below to compare traits & impact.'
+                            : 'Compare your saved genome against the Human Baseline.'}
+                    </p>
                   </div>
-                );
-              })
+                  <button
+                    type="button"
+                    onClick={handleOpenCompare}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-stone-900 hover:bg-stone-800 text-white text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <GitCompareArrows size={13} />
+                    <span>
+                      {compareIds.length === 2
+                        ? 'Compare (2)'
+                        : compareIds.length === 1
+                          ? 'vs. Baseline'
+                          : savedGenomes.length >= 2
+                            ? 'Compare Top 2'
+                            : 'vs. Baseline'}
+                    </span>
+                  </button>
+                </div>
+
+                {savedGenomes.map((item) => {
+                  const geneLabels = item.geneIds
+                    .map((gid) => SUPERHUMAN_GENES.find((g) => g.id === gid)?.geneName || gid)
+                    .join(' · ');
+                  const slotIndex = compareIds.indexOf(item.id);
+                  const isSelectedForCompare = slotIndex !== -1;
+                  const slotTag = slotIndex === 0 ? 'A' : slotIndex === 1 ? 'B' : null;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`bg-white border rounded-xl p-4 space-y-2.5 transition-colors ${
+                        isSelectedForCompare
+                          ? slotIndex === 0
+                            ? 'border-amber-600/80 ring-1 ring-amber-600/20'
+                            : 'border-teal-700/80 ring-1 ring-teal-700/20'
+                          : 'border-stone-200'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            {slotTag && (
+                              <span
+                                className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded text-white ${
+                                  slotTag === 'A' ? 'bg-amber-700' : 'bg-teal-700'
+                                }`}
+                              >
+                                {slotTag}
+                              </span>
+                            )}
+                            <h3 className="font-serif text-base font-semibold text-stone-900 truncate">
+                              {item.label}
+                            </h3>
+                          </div>
+                          <p className="text-[11px] font-mono text-stone-500 mt-0.5">
+                            {geneLabels}
+                          </p>
+                        </div>
+                        <span className="text-xs font-mono font-semibold tabular-nums text-stone-700 shrink-0">
+                          {item.synergyIndex}% synergy
+                        </span>
+                      </div>
+
+                      {item.notes && (
+                        <p className="text-xs text-stone-600 leading-relaxed border-t border-stone-100 pt-2">
+                          {item.notes}
+                        </p>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-100 flex-wrap">
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleCompare(item.id)}
+                            className={`inline-flex items-center gap-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                              isSelectedForCompare
+                                ? slotIndex === 0
+                                  ? 'text-amber-800'
+                                  : 'text-teal-800'
+                                : 'text-stone-600 hover:text-stone-900'
+                            }`}
+                          >
+                            <GitCompareArrows size={13} />
+                            <span>
+                              {isSelectedForCompare ? `Selected (${slotTag})` : 'Compare'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onLoadGenome(item.geneIds);
+                              onClose();
+                            }}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-stone-900 hover:text-amber-800 transition-colors whitespace-nowrap"
+                          >
+                            <span>Load</span>
+                            <ArrowUpRight size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCopySavedLink(item.id, item.geneIds)}
+                            className="inline-flex items-center gap-1 text-xs text-stone-600 hover:text-stone-900 transition-colors whitespace-nowrap"
+                          >
+                            {copiedId === item.id ? (
+                              <Check size={13} className="text-teal-700" />
+                            ) : (
+                              <Share2 size={13} />
+                            )}
+                            <span>{copiedId === item.id ? 'Copied' : 'Link'}</span>
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeGenome(item.id)}
+                          aria-label={`Delete ${item.label}`}
+                          className="inline-flex items-center gap-1 text-xs text-stone-400 hover:text-red-600 transition-colors whitespace-nowrap"
+                        >
+                          <Trash2 size={13} />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </>
             )
           ) : savedTerms.length === 0 ? (
             <div className="bg-white border border-stone-200 rounded-xl p-6 text-center">
@@ -263,6 +378,18 @@ export const ResearchNotebookDrawer: React.FC<ResearchNotebookDrawerProps> = ({
           </button>
         </div>
       </aside>
+
+      {/* Side-by-Side Genome Comparison Modal */}
+      <GenomeCompareModal
+        open={compareOpen}
+        onClose={() => setCompareOpen(false)}
+        savedGenomes={savedGenomes}
+        initialPair={comparePair}
+        onLoadGenome={(geneIds) => {
+          onLoadGenome(geneIds);
+          onClose();
+        }}
+      />
     </div>
   );
 };
