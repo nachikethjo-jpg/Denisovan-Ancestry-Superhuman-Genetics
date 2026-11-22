@@ -249,6 +249,7 @@ const App: React.FC = () => {
         open={notebookOpen}
         onClose={() => setNotebookOpen(false)}
         onLoadGenome={handleLoadGenomeIntoLab}
+        activeLabGenes={labSelectedGenes}
         activeGwasGeneId={selectedGene?.id ?? null}
       />
 

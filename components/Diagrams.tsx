@@ -10,6 +10,8 @@ import { GeneticTerm } from './GeneticTermOverlay';
 import { useFirebase } from './FirebaseProvider';
 import { buildShareUrl, copyTextToClipboard } from '../utils/shareState';
 import { GeneticAgeCalculator } from './GeneticAgeCalculator';
+import { EditHistoryTimeline, GenomeEditStep } from './EditHistoryTimeline';
+import { evaluateGenomeProfile } from '../utils/genomeMetrics';
 
 // --- TYPE DECLARATIONS ---
 export interface GeneInfo {
@@ -531,7 +533,11 @@ export const GeneLabSimulator: React.FC<GeneLabSimulatorProps> = ({
   const [copiedShareUrl, setCopiedShareUrl] = useState<boolean>(false);
   const [showShareUrlBar, setShowShareUrlBar] = useState<boolean>(false);
   const [conflictOverlayOpen, setConflictOverlayOpen] = useState<boolean>(false);
+  const [editHistory, setEditHistory] = useState<GenomeEditStep[]>([]);
   const prevConflictIdsRef = useRef<string[]>([]);
+  const prevGenesRef = useRef<string[]>(selectedGenes);
+  const nextStepNumberRef = useRef<number>(1);
+  const pendingActionLabelRef = useRef<{ action: GenomeEditStep['action']; label: string } | null>(null);
 
   const activeConflicts = useMemo(
     () => evaluateBiologicalConflicts(selectedGenes),
@@ -582,6 +588,90 @@ export const GeneLabSimulator: React.FC<GeneLabSimulatorProps> = ({
     }
     prevConflictIdsRef.current = currentIds;
   }, [activeConflicts]);
+
+  // Record every genetic edit transition and its Biological Conflict Warning delta
+  useEffect(() => {
+    const prev = prevGenesRef.current;
+    const prevSet = new Set(prev);
+    const nextSet = new Set(selectedGenes);
+    const sameLength = prev.length === selectedGenes.length;
+    const unchanged = sameLength && prev.every((g) => nextSet.has(g));
+    if (unchanged) return;
+
+    const added = selectedGenes.filter((g) => !prevSet.has(g));
+    const removed = prev.filter((g) => !nextSet.has(g));
+
+    let action: GenomeEditStep['action'] = 'load';
+    let subjectLabel = 'Saved Profile';
+
+    if (pendingActionLabelRef.current) {
+      action = pendingActionLabelRef.current.action;
+      subjectLabel = pendingActionLabelRef.current.label;
+      pendingActionLabelRef.current = null;
+    } else if (selectedGenes.length === 0) {
+      action = 'reset';
+      subjectLabel = 'Baseline Reset';
+    } else if (added.length === 1 && removed.length === 0) {
+      action = 'add';
+      subjectLabel =
+        SUPERHUMAN_GENES.find((g) => g.id === added[0])?.geneName ?? added[0].toUpperCase();
+    } else if (removed.length === 1 && added.length === 0) {
+      action = 'remove';
+      subjectLabel =
+        SUPERHUMAN_GENES.find((g) => g.id === removed[0])?.geneName ?? removed[0].toUpperCase();
+    } else {
+      action = 'load';
+      subjectLabel = `${selectedGenes.length}-Gene Preset`;
+    }
+
+    const prevEval = evaluateGenomeProfile(prev);
+    const nextEval = evaluateGenomeProfile(selectedGenes);
+    const prevConflictIds = new Set(prevEval.conflicts.map((c) => c.id));
+    const nextConflictIds = new Set(nextEval.conflicts.map((c) => c.id));
+
+    const triggeredConflicts = nextEval.conflicts.filter((c) => !prevConflictIds.has(c.id));
+    const resolvedConflicts = prevEval.conflicts.filter((c) => !nextConflictIds.has(c.id));
+
+    const now = new Date();
+    const timestampLabel = now.toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+
+    const stepNumber = nextStepNumberRef.current;
+    nextStepNumberRef.current += 1;
+
+    const entry: GenomeEditStep = {
+      id: `step_${stepNumber}_${now.getTime()}`,
+      stepNumber,
+      timestampLabel,
+      action,
+      subjectLabel,
+      resultingGenes: [...selectedGenes],
+      synergyIndex: nextEval.synergyIndex,
+      activeConflicts: nextEval.conflicts,
+      triggeredConflicts,
+      resolvedConflicts,
+    };
+
+    setEditHistory((curr) => [...curr.slice(-19), entry]);
+    prevGenesRef.current = [...selectedGenes];
+  }, [selectedGenes]);
+
+  const handleRestoreTimelineStep = (geneIds: string[], stepNumber: number) => {
+    pendingActionLabelRef.current = {
+      action: 'load',
+      label: `Step #${stepNumber} Snapshot`,
+    };
+    setSelectedGenes([...geneIds]);
+  };
+
+  const handleClearHistory = () => {
+    setEditHistory([]);
+    nextStepNumberRef.current = 1;
+  };
 
   // Support Escape key dismissal for the conflict overlay
   useEffect(() => {
@@ -1044,6 +1134,14 @@ export const GeneLabSimulator: React.FC<GeneLabSimulatorProps> = ({
           )}
         </div>
       </div>
+
+      {/* Sequential Genetic Edit Timeline & Conflict Triggers */}
+      <EditHistoryTimeline
+        steps={editHistory}
+        currentGenes={selectedGenes}
+        onRestoreStep={handleRestoreTimelineStep}
+        onClearHistory={handleClearHistory}
+      />
 
       {/* Genetic Age Calculator synced with active spliced mutations */}
       <GeneticAgeCalculator selectedGenes={selectedGenes} />

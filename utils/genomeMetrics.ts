@@ -163,3 +163,106 @@ export function evaluateGenomeProfile(geneIds: string[]): GenomeEvaluation {
     projectedDeltaAt80,
   };
 }
+
+export interface RiskRadarScores {
+  successProbability: number;
+  metabolicStability: number;
+  therapeuticBenefit: number;
+  ethicalRisk: number;
+  offTargetLoad: number;
+  inequityImpact: number;
+  riskClassification: 'Baseline' | 'Therapeutic Range' | 'Elevated Enhancement Risk' | 'High Bioethical Concern';
+}
+
+export const GLOBAL_HUMAN_AVERAGE_SCORES: RiskRadarScores = {
+  successProbability: 92,
+  metabolicStability: 90,
+  therapeuticBenefit: 50,
+  ethicalRisk: 10,
+  offTargetLoad: 8,
+  inequityImpact: 12,
+  riskClassification: 'Baseline',
+};
+
+const GENE_ETHICAL_WEIGHTS: Record<
+  string,
+  { ethical: number; benefit: number; inequity: number }
+> = {
+  epas1: { ethical: 14, benefit: 22, inequity: 12 },
+  fam178b: { ethical: 16, benefit: 16, inequity: 14 },
+  lrp5: { ethical: 22, benefit: 20, inequity: 20 },
+  dec2: { ethical: 24, benefit: 15, inequity: 26 },
+  faahout: { ethical: 30, benefit: 12, inequity: 22 },
+  actn3: { ethical: 26, benefit: 10, inequity: 28 },
+};
+
+export function evaluateRiskRadarScores(geneIds: string[]): RiskRadarScores {
+  const uniqueIds = Array.from(new Set(geneIds));
+  if (uniqueIds.length === 0) {
+    return GLOBAL_HUMAN_AVERAGE_SCORES;
+  }
+
+  const evalData = evaluateGenomeProfile(uniqueIds);
+  const editCount = uniqueIds.length;
+  const conflictPenalty = evalData.conflicts.reduce((sum, c) => sum + c.synergyPenalty, 0);
+
+  // Success probability drops with simultaneous edit loci and antagonistic biological conflicts
+  const successProbability = Math.max(
+    12,
+    Math.min(96, Math.round(92 - editCount * 5 - conflictPenalty * 0.75))
+  );
+
+  // Metabolic stability maps closely to synergy index
+  const metabolicStability = evalData.synergyIndex;
+
+  // Therapeutic benefit rises with protective alleles, penalized by biological conflicts
+  const rawBenefit = uniqueIds.reduce(
+    (sum, id) => sum + (GENE_ETHICAL_WEIGHTS[id]?.benefit ?? 12),
+    42
+  );
+  const therapeuticBenefit = Math.max(
+    18,
+    Math.min(98, Math.round(rawBenefit - evalData.conflicts.length * 12))
+  );
+
+  // Ethical risk climbs with enhancement-heavy alleles, multi-locus stacking, and unresolved conflicts
+  const rawEthical = uniqueIds.reduce(
+    (sum, id) => sum + (GENE_ETHICAL_WEIGHTS[id]?.ethical ?? 18),
+    12
+  );
+  const ethicalRisk = Math.max(
+    15,
+    Math.min(99, Math.round(rawEthical + (editCount > 2 ? (editCount - 2) * 8 : 0) + evalData.conflicts.length * 7))
+  );
+
+  // Off-target editing load increases non-linearly with multiplexed CRISPR guide RNAs
+  const offTargetLoad = Math.max(
+    14,
+    Math.min(96, Math.round(12 + editCount * 13 + (editCount > 3 ? (editCount - 3) * 6 : 0)))
+  );
+
+  // Socio-ethical inequity impact driven by non-therapeutic performance enhancers
+  const rawInequity = uniqueIds.reduce(
+    (sum, id) => sum + (GENE_ETHICAL_WEIGHTS[id]?.inequity ?? 15),
+    14
+  );
+  const inequityImpact = Math.max(15, Math.min(98, Math.round(rawInequity)));
+
+  let riskClassification: RiskRadarScores['riskClassification'] = 'Therapeutic Range';
+  if (ethicalRisk >= 72 || evalData.conflicts.length >= 2) {
+    riskClassification = 'High Bioethical Concern';
+  } else if (ethicalRisk >= 42 || evalData.conflicts.length === 1) {
+    riskClassification = 'Elevated Enhancement Risk';
+  }
+
+  return {
+    successProbability,
+    metabolicStability,
+    therapeuticBenefit,
+    ethicalRisk,
+    offTargetLoad,
+    inequityImpact,
+    riskClassification,
+  };
+}
+

@@ -3,18 +3,22 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
-import { X, Trash2, BookOpen, Dna, LogOut, ArrowUpRight, Share2, Check, GitCompareArrows } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { X, Trash2, BookOpen, Dna, LogOut, ArrowUpRight, Share2, Check, GitCompareArrows, Radar, Printer } from 'lucide-react';
 import { useFirebase } from './FirebaseProvider';
 import { GENETIC_GLOSSARY } from './GeneticTermOverlay';
 import { SUPERHUMAN_GENES } from './Diagrams';
 import { buildShareUrl, copyTextToClipboard } from '../utils/shareState';
+import { evaluateGenomeProfile } from '../utils/genomeMetrics';
 import { GenomeCompareModal, HUMAN_BASELINE_PROFILE } from './GenomeCompareModal';
+import { NotebookRiskRadar } from './NotebookRiskRadar';
+import { GenomePrintReportModal } from './GenomePrintReportModal';
 
 interface ResearchNotebookDrawerProps {
   open: boolean;
   onClose: () => void;
   onLoadGenome: (geneIds: string[]) => void;
+  activeLabGenes?: string[];
   activeGwasGeneId?: string | null;
 }
 
@@ -22,6 +26,7 @@ export const ResearchNotebookDrawer: React.FC<ResearchNotebookDrawerProps> = ({
   open,
   onClose,
   onLoadGenome,
+  activeLabGenes = [],
   activeGwasGeneId = null,
 }) => {
   const {
@@ -32,14 +37,27 @@ export const ResearchNotebookDrawer: React.FC<ResearchNotebookDrawerProps> = ({
     toggleBookmarkTerm,
     signOutUser,
   } = useFirebase();
-  const [activeTab, setActiveTab] = useState<'genomes' | 'terms'>('genomes');
+  const [activeTab, setActiveTab] = useState<'genomes' | 'radar' | 'terms'>('genomes');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState<boolean>(false);
+  const [printReportOpen, setPrintReportOpen] = useState<boolean>(false);
   const [comparePair, setComparePair] = useState<[string, string]>([
     HUMAN_BASELINE_PROFILE.id,
     HUMAN_BASELINE_PROFILE.id,
   ]);
+
+  const activeEvaluation = useMemo(
+    () => evaluateGenomeProfile(activeLabGenes),
+    [activeLabGenes]
+  );
+
+  const activeGeneSummary = useMemo(() => {
+    if (activeLabGenes.length === 0) return 'Wild-Type Baseline (0 edits)';
+    return activeLabGenes
+      .map((gid) => SUPERHUMAN_GENES.find((g) => g.id === gid)?.geneName || gid.toUpperCase())
+      .join(' · ');
+  }, [activeLabGenes]);
 
   // Keep selected compare IDs pruned if a saved genome is deleted
   useEffect(() => {
@@ -127,25 +145,70 @@ export const ResearchNotebookDrawer: React.FC<ResearchNotebookDrawerProps> = ({
           </button>
         </div>
 
+        {/* Active Genome Summary & Print Report Bar */}
+        <div className="px-6 py-3.5 bg-white border-b border-stone-200 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[11px] text-stone-500">
+              <span>Active Genome</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums text-stone-700">
+                {activeEvaluation.synergyIndex}% synergy
+              </span>
+              {activeEvaluation.conflicts.length > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums text-red-700">
+                    {activeEvaluation.conflicts.length}{' '}
+                    {activeEvaluation.conflicts.length === 1 ? 'conflict' : 'conflicts'}
+                  </span>
+                </>
+              )}
+            </div>
+            <p className="text-xs font-mono font-medium text-stone-900 truncate mt-0.5">
+              {activeGeneSummary}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPrintReportOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-stone-900 hover:bg-stone-800 text-white text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Printer size={13} />
+            <span>Print Summary</span>
+          </button>
+        </div>
+
         {/* Segmented Tab Controls */}
         <div className="px-6 pt-4 pb-3 bg-[#F9F8F4] border-b border-stone-200">
-          <div className="grid grid-cols-2 gap-1 p-1 bg-stone-200/70 rounded-lg">
+          <div className="grid grid-cols-3 gap-1 p-1 bg-stone-200/70 rounded-lg">
             <button
               type="button"
               onClick={() => setActiveTab('genomes')}
-              className={`flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`flex items-center justify-center gap-1 py-1.5 px-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 activeTab === 'genomes'
                   ? 'bg-white text-stone-900 shadow-xs'
                   : 'text-stone-600 hover:text-stone-900'
               }`}
             >
               <Dna size={13} />
-              <span>Saved Genomes ({savedGenomes.length})</span>
+              <span>Genomes ({savedGenomes.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('radar')}
+              className={`flex items-center justify-center gap-1 py-1.5 px-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                activeTab === 'radar'
+                  ? 'bg-white text-stone-900 shadow-xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <Radar size={13} />
+              <span>Risk Radar</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('terms')}
-              className={`flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`flex items-center justify-center gap-1 py-1.5 px-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                 activeTab === 'terms'
                   ? 'bg-white text-stone-900 shadow-xs'
                   : 'text-stone-600 hover:text-stone-900'
@@ -189,7 +252,11 @@ export const ResearchNotebookDrawer: React.FC<ResearchNotebookDrawerProps> = ({
                   <button
                     type="button"
                     onClick={handleOpenCompare}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-stone-900 hover:bg-stone-800 text-white text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                      compareIds.length === 2
+                        ? 'bg-stone-900 hover:bg-stone-800 text-white'
+                        : 'bg-stone-100 hover:bg-stone-200 text-stone-900 border border-stone-200'
+                    }`}
                   >
                     <GitCompareArrows size={13} />
                     <span>
@@ -311,6 +378,8 @@ export const ResearchNotebookDrawer: React.FC<ResearchNotebookDrawerProps> = ({
                 })}
               </>
             )
+          ) : activeTab === 'radar' ? (
+            <NotebookRiskRadar savedGenomes={savedGenomes} />
           ) : savedTerms.length === 0 ? (
             <div className="bg-white border border-stone-200 rounded-xl p-6 text-center">
               <p className="font-serif text-base text-stone-900">
@@ -389,6 +458,17 @@ export const ResearchNotebookDrawer: React.FC<ResearchNotebookDrawerProps> = ({
           onLoadGenome(geneIds);
           onClose();
         }}
+      />
+
+      {/* Printable PDF Summary Report Modal */}
+      <GenomePrintReportModal
+        open={printReportOpen}
+        onClose={() => setPrintReportOpen(false)}
+        activeLabGenes={activeLabGenes}
+        savedGenomes={savedGenomes}
+        activeGwasGeneId={activeGwasGeneId}
+        researcherName={user.displayName || 'Researcher'}
+        researcherEmail={user.email || ''}
       />
     </div>
   );
